@@ -1,0 +1,45 @@
+name: lab
+on:
+  push:
+    branches: ["lab/**"]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 3
+      - uses: ./.github/actions/setup-node-env
+      - run: yarn jest --ci --silent 2>&1 | tail -12
+        shell: bash -o pipefail {0}
+      - if: always()
+        run: npx biome check $(git diff --name-only --diff-filter=d HEAD~2 HEAD~1)
+  types:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 3
+      - uses: ./.github/actions/setup-node-env
+      - run: yarn build:all 2>&1 | tail -15
+        shell: bash -o pipefail {0}
+      - if: always()
+        run: |
+          yarn typecheck > types-fix.txt 2>&1; echo "fix: exit $?, errors $(grep -c 'error TS' types-fix.txt)"; grep 'error TS' types-fix.txt | head -5
+          git checkout -q HEAD~2 -- packages && rm -f packages/xgplayer-hls/__tests__/segment-loader.spec.ts
+          yarn typecheck > types-main.txt 2>&1; echo "main: exit $?, errors $(grep -c 'error TS' types-main.txt)"
+        shell: bash {0}
+  old-code:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 3
+      - uses: ./.github/actions/setup-node-env
+      - run: git checkout HEAD~2 -- packages/xgplayer-hls/src packages/xgplayer-streaming-shared/src && git status --short
+      - run: yarn jest --ci segment-loader net/fetch 2>&1 | grep -E "✓|✕|^Tests:|^Test Suites:" || true
